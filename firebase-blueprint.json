@@ -1,0 +1,276 @@
+{
+  "entities": {
+    "BoardMeta": {
+      "title": "BoardMeta",
+      "description": "Sequential post numbering and one-time sample seeding state.",
+      "type": "object",
+      "properties": {
+        "lastPostNumber": {
+          "type": "integer",
+          "description": "Latest sequential post number assigned."
+        },
+        "seeded": {
+          "type": "boolean",
+          "description": "Whether initial sample posts have been seeded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": ["lastPostNumber", "seeded"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "A community bulletin board post document.",
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "description": "Sequential display number of the post."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Post headline."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "Post body prose."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the post author."
+        },
+        "authorNickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Public display nickname of the author."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Visibility marker for public board queries."
+        },
+        "thumbnail": {
+          "type": "string",
+          "maxLength": 150000,
+          "description": "Representative small thumbnail image URL or Data URL."
+        },
+        "imageCount": {
+          "type": "integer",
+          "description": "Number of attached images (0 to 5)."
+        },
+        "views": {
+          "type": "integer",
+          "description": "View count."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total number of likes."
+        },
+        "commentsCount": {
+          "type": "integer",
+          "description": "Total number of active comments and replies."
+        },
+        "lastCommentId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Reference ID of the latest comment operation for atomic count verification."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "number",
+        "title",
+        "content",
+        "authorId",
+        "authorNickname",
+        "visibility",
+        "thumbnail",
+        "imageCount",
+        "views",
+        "likesCount",
+        "commentsCount",
+        "createdAt"
+      ]
+    },
+    "PostImage": {
+      "title": "PostImage",
+      "description": "Compressed image attachment belonging to a post.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent post ID."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Author UID matching parent post."
+        },
+        "index": {
+          "type": "integer",
+          "description": "Display order index (0 to 4)."
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000,
+          "description": "Compressed image URL or JPEG Data URL."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Visibility marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["postId", "authorId", "index", "dataUrl", "visibility", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comment or nested reply on a post.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent post ID."
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Parent comment ID for replies, or null for top-level comments."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the comment author."
+        },
+        "authorNickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Public display nickname of the comment author."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Comment body text."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total number of likes on this comment."
+        },
+        "isDeleted": {
+          "type": "boolean",
+          "description": "Soft-delete flag when parent comment still has replies."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Visibility marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "postId",
+        "parentId",
+        "authorId",
+        "authorNickname",
+        "content",
+        "likesCount",
+        "isDeleted",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "LikeRecord": {
+      "title": "LikeRecord",
+      "description": "Per-user like marker preventing duplicate likes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the user who liked."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the like."
+        }
+      },
+      "required": ["userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/BoardMeta" },
+      "description": "Singleton board metadata such as sequential numbering and sample seeding status."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Public community bulletin board posts."
+    },
+    "/posts/{postId}/images/{imageId}": {
+      "schema": { "$ref": "#/entities/PostImage" },
+      "description": "Attached compressed images for a post (up to 5)."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/LikeRecord" },
+      "description": "Per-user like records for a post."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments and replies on a post."
+    },
+    "/posts/{postId}/comments/{commentId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/LikeRecord" },
+      "description": "Per-user like records for a comment or reply."
+    }
+  }
+}

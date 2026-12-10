@@ -1,0 +1,6 @@
+{
+  "name": "모노보드 — 미니멀 커뮤니티 게시판",
+  "description": "깔끔한 모노톤 화이트 카드형 UI 기반의 한국어 웹 커뮤니티 게시판",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
