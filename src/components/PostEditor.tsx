@@ -20,10 +20,11 @@ interface PostEditorProps {
 }
 
 const MAX_IMAGES = 5;
+const EMPTY_IMAGES: string[] = [];
 
 export const PostEditor: React.FC<PostEditorProps> = ({
   initialPost,
-  initialImages = [],
+  initialImages = EMPTY_IMAGES,
   defaultNickname,
   onCancel,
   onSubmit,
@@ -35,14 +36,17 @@ export const PostEditor: React.FC<PostEditorProps> = ({
   const [title, setTitle] = useState(initialPost?.title ?? '');
   const [content, setContent] = useState(initialPost?.content ?? '');
   const [images, setImages] = useState<string[]>(initialImages);
+  const [hasModifiedImages, setHasModifiedImages] = useState(false);
   const [isProcessingImages, setIsProcessingImages] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setImages(initialImages);
-  }, [initialImages]);
+    if (isEditing && !hasModifiedImages) {
+      setImages(initialImages);
+    }
+  }, [isEditing, initialImages, hasModifiedImages]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -69,8 +73,9 @@ export const PostEditor: React.FC<PostEditorProps> = ({
     setIsProcessingImages(true);
     try {
       const compressed = await Promise.all(
-        selectedFiles.map((file) => compressImageToDataUrl(file, 1024, 0.76))
+        selectedFiles.map((file) => compressImageToDataUrl(file))
       );
+      setHasModifiedImages(true);
       setImages((prev) => [...prev, ...compressed.map((item) => item.dataUrl)]);
     } catch (err) {
       setError(
@@ -83,6 +88,7 @@ export const PostEditor: React.FC<PostEditorProps> = ({
   };
 
   const handleRemoveImage = (index: number) => {
+    setHasModifiedImages(true);
     setImages((prev) => prev.filter((_, idx) => idx !== index));
     setError('');
   };
@@ -90,6 +96,7 @@ export const PostEditor: React.FC<PostEditorProps> = ({
   const handleMoveImage = (index: number, direction: -1 | 1) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= images.length) return;
+    setHasModifiedImages(true);
     setImages((prev) => {
       const next = [...prev];
       const temp = next[index];

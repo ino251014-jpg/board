@@ -266,7 +266,7 @@ export const boardStorage = {
     }
 
     const thumbnail = images[0]
-      ? (await createThumbnailFromSource(images[0])).slice(0, 150000)
+      ? await createThumbnailFromSource(images[0])
       : '';
 
     const metaRef = doc(db, 'meta', 'boardStats');
@@ -317,7 +317,7 @@ export const boardStorage = {
         postId: postRef.id,
         authorId: visitorId,
         index,
-        dataUrl: dataUrl.slice(0, 450000),
+        dataUrl,
         visibility: 'public',
         createdAt: serverTimestamp(),
       });
@@ -346,7 +346,7 @@ export const boardStorage = {
     }
 
     const thumbnail = images[0]
-      ? (await createThumbnailFromSource(images[0])).slice(0, 150000)
+      ? await createThumbnailFromSource(images[0])
       : '';
 
     const existingImages = await this.getPostImages(postId);
@@ -371,7 +371,7 @@ export const boardStorage = {
         postId,
         authorId: visitorId,
         index,
-        dataUrl: dataUrl.slice(0, 450000),
+        dataUrl,
         visibility: 'public',
         createdAt: serverTimestamp(),
       });
