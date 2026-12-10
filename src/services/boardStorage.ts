@@ -34,6 +34,9 @@ import {
   User,
 } from '../types/board';
 import { createThumbnailFromSource } from '../utils/imageUtils';
+import ceramicPourOverImg from '../assets/images/ceramic_pour_over_1796884670337.jpg';
+import concreteGalleryImg from '../assets/images/concrete_gallery_light_1796884671353.jpg';
+import minimalDeskImg from '../assets/images/minimal_desk_workspace_1796884669796.jpg';
 
 const VIEWED_SESSION_KEY = 'monoboard_viewed_posts_session_v2';
 
@@ -660,7 +663,7 @@ export const boardStorage = {
     });
 
     const post2Ref = doc(collection(db, 'posts'));
-    const img2 = '/src/assets/images/concrete_gallery_light_1796884671353.jpg';
+    const img2 = concreteGalleryImg;
     batch1.set(post2Ref, {
       number: baseNum + 2,
       title: '주말 오후, 성수동 콘크리트 갤러리에 들어온 빛의 결',
@@ -686,8 +689,8 @@ export const boardStorage = {
     });
 
     const post3Ref = doc(collection(db, 'posts'));
-    const img3a = '/src/assets/images/minimal_desk_workspace_1796884669796.jpg';
-    const img3b = '/src/assets/images/ceramic_pour_over_1796884670337.jpg';
+    const img3a = minimalDeskImg;
+    const img3b = ceramicPourOverImg;
     batch1.set(post3Ref, {
       number: baseNum + 3,
       title: '미니멀 데스크 셋업과 아침 핸드드립 루틴 기록',

@@ -43,6 +43,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         setError('로그인 창이 닫혔습니다. 다시 시도해 주세요.');
       } else if (msg.includes('popup-blocked')) {
         setError('브라우저 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.');
+      } else if (msg.includes('unauthorized-domain')) {
+        setError(
+          '현재 도메인이 Firebase 승인된 도메인에 등록되지 않았습니다. Firebase 콘솔 > Authentication > 설정 > 승인된 도메인에 현재 주소를 추가해 주세요.'
+        );
       } else {
         setError('로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.');
       }
