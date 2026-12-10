@@ -8,7 +8,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { Comment, Post, User } from '../types/board';
+import { Comment, Post } from '../types/board';
 import { formatDateTime } from '../utils/dateUtils';
 import { CommentSection } from './CommentSection';
 import { ResilientImage } from './ResilientImage';
@@ -19,14 +19,19 @@ interface PostDetailProps {
   imagesLoading: boolean;
   comments: Comment[];
   isPostLiked: boolean;
-  currentUser: User | null;
+  visitorId: string;
+  defaultNickname: string;
+  onNicknameChange: (nickname: string) => void;
   onBackToList: () => void;
   onEditPost: () => void;
   onRequestDeletePost: () => void;
   onTogglePostLike: () => Promise<void>;
   onOpenLightbox: (index: number) => void;
-  onRequireLogin: (reason: string) => void;
-  onAddComment: (content: string, parentId?: string | null) => Promise<void>;
+  onAddComment: (
+    content: string,
+    nickname: string,
+    parentId?: string | null
+  ) => Promise<void>;
   onUpdateComment: (commentId: string, content: string) => Promise<void>;
   onRequestDeleteComment: (comment: Comment) => void;
   onToggleCommentLike: (comment: Comment) => Promise<void>;
@@ -38,19 +43,20 @@ export const PostDetail: React.FC<PostDetailProps> = ({
   imagesLoading,
   comments,
   isPostLiked,
-  currentUser,
+  visitorId,
+  defaultNickname,
+  onNicknameChange,
   onBackToList,
   onEditPost,
   onRequestDeletePost,
   onTogglePostLike,
   onOpenLightbox,
-  onRequireLogin,
   onAddComment,
   onUpdateComment,
   onRequestDeleteComment,
   onToggleCommentLike,
 }) => {
-  const isAuthor = currentUser?.id === post.authorId;
+  const isAuthor = visitorId === post.authorId;
   const activeCommentCount = comments.filter((c) => !c.isDeleted).length;
 
   return (
@@ -192,13 +198,7 @@ export const PostDetail: React.FC<PostDetailProps> = ({
         <div className="mt-10 pt-6 border-t border-neutral-100 flex justify-center">
           <button
             type="button"
-            onClick={() => {
-              if (!currentUser) {
-                onRequireLogin('좋아요를 누르려면 로그인이 필요합니다.');
-                return;
-              }
-              void onTogglePostLike();
-            }}
+            onClick={() => void onTogglePostLike()}
             aria-pressed={isPostLiked}
             className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold rounded-xl border transition-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2 ${
               isPostLiked
@@ -221,8 +221,9 @@ export const PostDetail: React.FC<PostDetailProps> = ({
       {/* Comments & Replies */}
       <CommentSection
         comments={comments}
-        currentUser={currentUser}
-        onRequireLogin={onRequireLogin}
+        visitorId={visitorId}
+        defaultNickname={defaultNickname}
+        onNicknameChange={onNicknameChange}
         onAddComment={onAddComment}
         onUpdateComment={onUpdateComment}
         onRequestDeleteComment={onRequestDeleteComment}

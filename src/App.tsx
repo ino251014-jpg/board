@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { ConfirmModal } from './components/ConfirmModal';
 import { Header } from './components/Header';
 import { ImageLightbox } from './components/ImageLightbox';
-import { LoginModal } from './components/LoginModal';
 import { PostDetail } from './components/PostDetail';
 import { PostEditor } from './components/PostEditor';
 import { PostList } from './components/PostList';
@@ -13,7 +12,6 @@ import {
   Post,
   PostInput,
   SortOption,
-  User,
 } from './types/board';
 
 type ViewMode =
@@ -30,8 +28,8 @@ type DeleteTarget =
 const POSTS_PER_PAGE = 10;
 
 export function App() {
-  const [authReady, setAuthReady] = useState(false);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [visitor] = useState(() => boardStorage.getVisitorIdentity());
+  const [nickname, setNickname] = useState(visitor.nickname);
 
   const [posts, setPosts] = useState<Post[]>([]);
   const [postsLoading, setPostsLoading] = useState(true);
@@ -52,22 +50,8 @@ export function App() {
   const [currentPage, setCurrentPage] = useState(1);
 
   // Modals & Lightbox
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [loginReason, setLoginReason] = useState<string | undefined>(undefined);
-  const [pendingAfterLogin, setPendingAfterLogin] = useState<
-    ((user: User) => void | Promise<void>) | null
-  >(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-
-  // Subscribe to Firebase Auth
-  useEffect(() => {
-    const unsubscribe = boardStorage.subscribeAuth(({ authReady: ready, user }) => {
-      setAuthReady(ready);
-      setCurrentUser(user);
-    });
-    return unsubscribe;
-  }, []);
 
   // Subscribe to public posts in Firestore
   useEffect(() => {
@@ -106,20 +90,16 @@ export function App() {
         }
       });
 
-    if (authReady && currentUser) {
-      boardStorage
-        .hasUserLikedPost(activePostId, currentUser.id)
-        .then((liked) => {
-          if (!cancelled) setIsPostLiked(liked);
-        });
-    } else {
-      setIsPostLiked(false);
-    }
+    boardStorage
+      .hasVisitorLikedPost(activePostId, visitor.id)
+      .then((liked) => {
+        if (!cancelled) setIsPostLiked(liked);
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [activePostId, authReady, currentUser]);
+  }, [activePostId, visitor.id]);
 
   // Subscribe to comments when viewing detail
   useEffect(() => {
@@ -129,19 +109,19 @@ export function App() {
     }
     const unsubscribe = boardStorage.subscribePostComments(
       view.postId,
-      currentUser?.id ?? null,
+      visitor.id,
       (comments) => {
         setDetailComments(comments);
       }
     );
     return unsubscribe;
-  }, [view, currentUser]);
+  }, [view, visitor.id]);
 
   // Increment view once per session when opening detail
   useEffect(() => {
-    if (view.type !== 'detail' || !authReady) return;
+    if (view.type !== 'detail') return;
     void boardStorage.incrementViewOncePerSession(view.postId);
-  }, [view, authReady]);
+  }, [view]);
 
   // Filter & Sort list
   const filteredAndSortedPosts = useMemo(() => {
@@ -203,32 +183,9 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Auth helpers
-  const openLoginModal = (
-    reason?: string,
-    onAuthenticated?: (user: User) => void | Promise<void>
-  ) => {
-    setLoginReason(reason);
-    setPendingAfterLogin(() => onAuthenticated ?? null);
-    setLoginModalOpen(true);
-  };
-
-  const handleGoogleLogin = async () => {
-    const user = await boardStorage.signInWithGoogle();
-    setLoginModalOpen(false);
-    setLoginReason(undefined);
-    if (pendingAfterLogin) {
-      const action = pendingAfterLogin;
-      setPendingAfterLogin(null);
-      await action(user);
-    }
-  };
-
-  const handleLogout = async () => {
-    await boardStorage.logout();
-    if (view.type === 'create' || view.type === 'edit') {
-      setView({ type: 'list' });
-    }
+  const handleNicknameChange = (nextNick: string) => {
+    setNickname(nextNick);
+    boardStorage.saveNickname(nextNick);
   };
 
   // Navigation & Post Actions
@@ -254,39 +211,22 @@ export function App() {
   };
 
   const handleClickWrite = () => {
-    if (!currentUser) {
-      openLoginModal('게시글을 작성하려면 로그인이 필요합니다.', () => {
-        setView({ type: 'create' });
-        scrollToTop();
-      });
-      return;
-    }
     setView({ type: 'create' });
     scrollToTop();
   };
 
-  const runSeedSamples = async (user: User) => {
+  const handleSeedSamplePosts = async () => {
     setIsSeeding(true);
     try {
-      await boardStorage.seedSamplePosts(user);
+      await boardStorage.seedSamplePosts(visitor.id);
     } finally {
       setIsSeeding(false);
     }
   };
 
-  const handleSeedSamplePosts = () => {
-    if (!currentUser) {
-      openLoginModal('샘플 게시글을 등록하려면 로그인이 필요합니다.', (user) =>
-        runSeedSamples(user)
-      );
-      return;
-    }
-    void runSeedSamples(currentUser);
-  };
-
   const handleCreatePost = async (input: PostInput) => {
-    if (!currentUser) return;
-    const postId = await boardStorage.createPost(input, currentUser);
+    setNickname(input.authorNickname);
+    const postId = await boardStorage.createPost(input, visitor.id);
     setActiveTab('all');
     setSearchQuery('');
     setCurrentPage(1);
@@ -295,15 +235,15 @@ export function App() {
   };
 
   const handleUpdatePost = async (postId: string, input: PostInput) => {
-    if (!currentUser) return;
-    await boardStorage.updatePost(postId, input, currentUser);
+    setNickname(input.authorNickname);
+    await boardStorage.updatePost(postId, input, visitor.id);
     setDetailImages(input.images);
     setView({ type: 'detail', postId });
     scrollToTop();
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget || !currentUser) return;
+    if (!deleteTarget) return;
     const target = deleteTarget;
     setDeleteTarget(null);
 
@@ -321,14 +261,10 @@ export function App() {
   };
 
   const handleTogglePostLike = async (postId: string) => {
-    if (!currentUser) {
-      openLoginModal('좋아요를 누르려면 로그인이 필요합니다.');
-      return;
-    }
     const nextLiked = await boardStorage.togglePostLike(
       postId,
       isPostLiked,
-      currentUser
+      visitor.id
     );
     setIsPostLiked(nextLiked);
   };
@@ -336,13 +272,17 @@ export function App() {
   const handleAddComment = async (
     postId: string,
     content: string,
+    commentNickname: string,
     parentId: string | null = null
   ) => {
-    if (!currentUser) {
-      openLoginModal('댓글을 작성하려면 로그인이 필요합니다.');
-      return;
-    }
-    await boardStorage.addComment(postId, content, currentUser, parentId);
+    setNickname(commentNickname);
+    await boardStorage.addComment(
+      postId,
+      content,
+      visitor.id,
+      commentNickname,
+      parentId
+    );
   };
 
   const handleUpdateComment = async (
@@ -350,32 +290,25 @@ export function App() {
     commentId: string,
     content: string
   ) => {
-    if (!currentUser) return;
     await boardStorage.updateComment(postId, commentId, content);
   };
 
   const handleToggleCommentLike = async (postId: string, comment: Comment) => {
-    if (!currentUser) {
-      openLoginModal('좋아요를 누르려면 로그인이 필요합니다.');
-      return;
-    }
     await boardStorage.toggleCommentLike(
       postId,
       comment.id,
       Boolean(comment.isLiked),
-      currentUser
+      visitor.id
     );
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-neutral-50 text-neutral-900">
       <Header
-        currentUser={currentUser}
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onGoHome={handleGoHome}
-        onOpenLogin={() => openLoginModal()}
-        onLogout={() => void handleLogout()}
+        onClickWrite={handleClickWrite}
       />
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-9">
@@ -405,12 +338,13 @@ export function App() {
             }}
             onSelectPost={handleSelectPost}
             onClickWrite={handleClickWrite}
-            onSeedSamplePosts={handleSeedSamplePosts}
+            onSeedSamplePosts={() => void handleSeedSamplePosts()}
           />
         )}
 
-        {view.type === 'create' && currentUser && (
+        {view.type === 'create' && (
           <PostEditor
+            defaultNickname={nickname}
             onCancel={() => {
               setView({ type: 'list' });
               scrollToTop();
@@ -419,10 +353,11 @@ export function App() {
           />
         )}
 
-        {view.type === 'edit' && activePost && currentUser && (
+        {view.type === 'edit' && activePost && (
           <PostEditor
             initialPost={activePost}
             initialImages={detailImages}
+            defaultNickname={nickname}
             onCancel={() => {
               setView({ type: 'detail', postId: activePost.id });
               scrollToTop();
@@ -438,13 +373,15 @@ export function App() {
             imagesLoading={detailImagesLoading}
             comments={detailComments}
             isPostLiked={isPostLiked}
-            currentUser={currentUser}
+            visitorId={visitor.id}
+            defaultNickname={nickname}
+            onNicknameChange={handleNicknameChange}
             onBackToList={() => {
               setView({ type: 'list' });
               scrollToTop();
             }}
             onEditPost={() => {
-              if (!currentUser || currentUser.id !== activePost.authorId) return;
+              if (visitor.id !== activePost.authorId) return;
               setView({ type: 'edit', postId: activePost.id });
               scrollToTop();
             }}
@@ -453,9 +390,8 @@ export function App() {
             }
             onTogglePostLike={() => handleTogglePostLike(activePost.id)}
             onOpenLightbox={(index) => setLightboxIndex(index)}
-            onRequireLogin={(reason) => openLoginModal(reason)}
-            onAddComment={(content, parentId) =>
-              handleAddComment(activePost.id, content, parentId)
+            onAddComment={(content, commentNick, parentId) =>
+              handleAddComment(activePost.id, content, commentNick, parentId)
             }
             onUpdateComment={(commentId, content) =>
               handleUpdateComment(activePost.id, commentId, content)
@@ -497,17 +433,6 @@ export function App() {
           <span>Firebase Cloud Firestore로 실시간 동기화됩니다.</span>
         </div>
       </footer>
-
-      <LoginModal
-        isOpen={loginModalOpen}
-        reasonMessage={loginReason}
-        onClose={() => {
-          setLoginModalOpen(false);
-          setLoginReason(undefined);
-          setPendingAfterLogin(null);
-        }}
-        onGoogleLogin={handleGoogleLogin}
-      />
 
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}

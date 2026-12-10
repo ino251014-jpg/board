@@ -1,10 +1,4 @@
 import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  User as FirebaseUser,
-} from 'firebase/auth';
-import {
   collection,
   doc,
   getDoc,
@@ -19,34 +13,30 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import {
-  auth,
-  db,
-  googleProvider,
-  handleFirestoreError,
-  OperationType,
-} from '../firebase';
+import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Comment,
   Post,
   PostImageItem,
   PostInput,
-  User,
+  VisitorIdentity,
 } from '../types/board';
 import { createThumbnailFromSource } from '../utils/imageUtils';
 import ceramicPourOverImg from '../assets/images/ceramic_pour_over_1796884670337.jpg';
 import concreteGalleryImg from '../assets/images/concrete_gallery_light_1796884671353.jpg';
 import minimalDeskImg from '../assets/images/minimal_desk_workspace_1796884669796.jpg';
 
-const VIEWED_SESSION_KEY = 'monoboard_viewed_posts_session_v2';
+const STORAGE_KEYS = {
+  VISITOR_ID: 'monoboard_visitor_id_v1',
+  NICKNAME: 'monoboard_nickname_v1',
+  VIEWED_SESSION: 'monoboard_viewed_posts_session_v2',
+} as const;
 
-function mapFirebaseUser(fbUser: FirebaseUser | null): User | null {
-  if (!fbUser) return null;
-  const fallbackName = fbUser.email ? fbUser.email.split('@')[0] : '사용자';
-  return {
-    id: fbUser.uid,
-    nickname: (fbUser.displayName || fallbackName).slice(0, 50),
-  };
+function createRandomVisitorId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `vis_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  }
+  return `vis_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function timestampToIso(value: unknown): string {
@@ -61,7 +51,7 @@ function timestampToIso(value: unknown): string {
 
 function getViewedSessionIds(): Set<string> {
   try {
-    const raw = sessionStorage.getItem(VIEWED_SESSION_KEY);
+    const raw = sessionStorage.getItem(STORAGE_KEYS.VIEWED_SESSION);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw) as string[];
     return new Set(Array.isArray(parsed) ? parsed : []);
@@ -74,33 +64,41 @@ function markViewedInSession(postId: string): void {
   try {
     const set = getViewedSessionIds();
     set.add(postId);
-    sessionStorage.setItem(VIEWED_SESSION_KEY, JSON.stringify([...set]));
+    sessionStorage.setItem(STORAGE_KEYS.VIEWED_SESSION, JSON.stringify([...set]));
   } catch {
     // Ignore restricted sessionStorage errors
   }
 }
 
 export const boardStorage = {
-  // ---- Firebase Authentication ----
-  subscribeAuth(
-    callback: (state: { authReady: boolean; user: User | null }) => void
-  ): () => void {
-    return onAuthStateChanged(auth, (fbUser) => {
-      callback({ authReady: true, user: mapFirebaseUser(fbUser) });
-    });
-  },
-
-  async signInWithGoogle(): Promise<User> {
-    const result = await signInWithPopup(auth, googleProvider);
-    const mapped = mapFirebaseUser(result.user);
-    if (!mapped) {
-      throw new Error('로그인 정보를 가져오지 못했습니다.');
+  // ---- Local Visitor Identity (No Login Required) ----
+  getVisitorIdentity(): VisitorIdentity {
+    let id = '';
+    let nickname = '익명';
+    try {
+      id = localStorage.getItem(STORAGE_KEYS.VISITOR_ID) || '';
+      if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+        id = createRandomVisitorId();
+        localStorage.setItem(STORAGE_KEYS.VISITOR_ID, id);
+      }
+      const savedNick = localStorage.getItem(STORAGE_KEYS.NICKNAME);
+      if (savedNick && savedNick.trim()) {
+        nickname = savedNick.trim().slice(0, 50);
+      }
+    } catch {
+      id = id || createRandomVisitorId();
     }
-    return mapped;
+    return { id, nickname };
   },
 
-  async logout(): Promise<void> {
-    await signOut(auth);
+  saveNickname(nickname: string): string {
+    const clean = (nickname.trim() || '익명').slice(0, 50);
+    try {
+      localStorage.setItem(STORAGE_KEYS.NICKNAME, clean);
+    } catch {
+      // Ignore storage errors
+    }
+    return clean;
   },
 
   // ---- Posts Real-Time List ----
@@ -142,7 +140,7 @@ export const boardStorage = {
     );
   },
 
-  // ---- Post Detail Data (Images, Live Comments, User Likes) ----
+  // ---- Post Detail Data (Images, Live Comments, Visitor Likes) ----
   async getPostImages(postId: string): Promise<PostImageItem[]> {
     const path = `posts/${postId}/images`;
     try {
@@ -167,10 +165,10 @@ export const boardStorage = {
     }
   },
 
-  async hasUserLikedPost(postId: string, userId: string): Promise<boolean> {
-    const path = `posts/${postId}/likes/${userId}`;
+  async hasVisitorLikedPost(postId: string, visitorId: string): Promise<boolean> {
+    const path = `posts/${postId}/likes/${visitorId}`;
     try {
-      const snap = await getDoc(doc(db, 'posts', postId, 'likes', userId));
+      const snap = await getDoc(doc(db, 'posts', postId, 'likes', visitorId));
       return snap.exists();
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, path);
@@ -179,7 +177,7 @@ export const boardStorage = {
 
   subscribePostComments(
     postId: string,
-    currentUserId: string | null,
+    visitorId: string,
     onData: (comments: Comment[]) => void
   ): () => void {
     const path = `posts/${postId}/comments`;
@@ -217,7 +215,7 @@ export const boardStorage = {
               new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
           );
 
-        if (currentUserId && rawComments.length > 0) {
+        if (visitorId && rawComments.length > 0) {
           try {
             const likedStatuses = await Promise.all(
               rawComments.map(async (c) => {
@@ -230,7 +228,7 @@ export const boardStorage = {
                     'comments',
                     c.id,
                     'likes',
-                    currentUserId
+                    visitorId
                   )
                 );
                 return likeSnap.exists();
@@ -243,7 +241,7 @@ export const boardStorage = {
             handleFirestoreError(
               error,
               OperationType.GET,
-              `posts/${postId}/comments/*/likes/${currentUserId}`
+              `posts/${postId}/comments/*/likes/${visitorId}`
             );
           }
         }
@@ -257,9 +255,10 @@ export const boardStorage = {
   },
 
   // ---- Post Mutations ----
-  async createPost(input: PostInput, author: User): Promise<string> {
+  async createPost(input: PostInput, visitorId: string): Promise<string> {
     const title = input.title.trim().slice(0, 120);
     const content = input.content.trim().slice(0, 10000);
+    const authorNickname = this.saveNickname(input.authorNickname);
     const images = input.images.slice(0, 5);
 
     if (!title || !content) {
@@ -301,8 +300,8 @@ export const boardStorage = {
       number: nextNumber,
       title,
       content,
-      authorId: author.id,
-      authorNickname: author.nickname.slice(0, 50),
+      authorId: visitorId,
+      authorNickname,
       visibility: 'public',
       thumbnail,
       imageCount: images.length,
@@ -316,7 +315,7 @@ export const boardStorage = {
       const imgRef = doc(collection(db, 'posts', postRef.id, 'images'));
       batch.set(imgRef, {
         postId: postRef.id,
-        authorId: author.id,
+        authorId: visitorId,
         index,
         dataUrl: dataUrl.slice(0, 450000),
         visibility: 'public',
@@ -332,9 +331,14 @@ export const boardStorage = {
     }
   },
 
-  async updatePost(postId: string, input: PostInput, author: User): Promise<void> {
+  async updatePost(
+    postId: string,
+    input: PostInput,
+    visitorId: string
+  ): Promise<void> {
     const title = input.title.trim().slice(0, 120);
     const content = input.content.trim().slice(0, 10000);
+    const authorNickname = this.saveNickname(input.authorNickname);
     const images = input.images.slice(0, 5);
 
     if (!title || !content) {
@@ -351,6 +355,7 @@ export const boardStorage = {
     batch.update(doc(db, 'posts', postId), {
       title,
       content,
+      authorNickname,
       thumbnail,
       imageCount: images.length,
       updatedAt: serverTimestamp(),
@@ -364,7 +369,7 @@ export const boardStorage = {
       const imgRef = doc(collection(db, 'posts', postId, 'images'));
       batch.set(imgRef, {
         postId,
-        authorId: author.id,
+        authorId: visitorId,
         index,
         dataUrl: dataUrl.slice(0, 450000),
         visibility: 'public',
@@ -415,11 +420,6 @@ export const boardStorage = {
 
     markViewedInSession(postId);
 
-    // Only write view increment when verified user is signed in per security rules
-    if (!auth.currentUser || !auth.currentUser.emailVerified) {
-      return;
-    }
-
     try {
       await updateDoc(doc(db, 'posts', postId), {
         views: increment(1),
@@ -432,18 +432,18 @@ export const boardStorage = {
   async togglePostLike(
     postId: string,
     currentlyLiked: boolean,
-    user: User
+    visitorId: string
   ): Promise<boolean> {
     const batch = writeBatch(db);
     const postRef = doc(db, 'posts', postId);
-    const likeRef = doc(db, 'posts', postId, 'likes', user.id);
+    const likeRef = doc(db, 'posts', postId, 'likes', visitorId);
 
     if (currentlyLiked) {
       batch.delete(likeRef);
       batch.update(postRef, { likesCount: increment(-1) });
     } else {
       batch.set(likeRef, {
-        userId: user.id,
+        userId: visitorId,
         createdAt: serverTimestamp(),
       });
       batch.update(postRef, { likesCount: increment(1) });
@@ -453,7 +453,11 @@ export const boardStorage = {
       await batch.commit();
       return !currentlyLiked;
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `posts/${postId}/likes/${user.id}`);
+      handleFirestoreError(
+        error,
+        OperationType.WRITE,
+        `posts/${postId}/likes/${visitorId}`
+      );
     }
   },
 
@@ -461,11 +465,13 @@ export const boardStorage = {
   async addComment(
     postId: string,
     content: string,
-    user: User,
+    visitorId: string,
+    nickname: string,
     parentId: string | null = null
   ): Promise<void> {
     const trimmed = content.trim().slice(0, 2000);
     if (!trimmed) return;
+    const authorNickname = this.saveNickname(nickname);
 
     const batch = writeBatch(db);
     const postRef = doc(db, 'posts', postId);
@@ -474,8 +480,8 @@ export const boardStorage = {
     batch.set(commentRef, {
       postId,
       parentId,
-      authorId: user.id,
-      authorNickname: user.nickname.slice(0, 50),
+      authorId: visitorId,
+      authorNickname,
       content: trimmed,
       likesCount: 0,
       isDeleted: false,
@@ -575,7 +581,7 @@ export const boardStorage = {
     postId: string,
     commentId: string,
     currentlyLiked: boolean,
-    user: User
+    visitorId: string
   ): Promise<void> {
     const batch = writeBatch(db);
     const commentRef = doc(db, 'posts', postId, 'comments', commentId);
@@ -586,7 +592,7 @@ export const boardStorage = {
       'comments',
       commentId,
       'likes',
-      user.id
+      visitorId
     );
 
     if (currentlyLiked) {
@@ -594,7 +600,7 @@ export const boardStorage = {
       batch.update(commentRef, { likesCount: increment(-1) });
     } else {
       batch.set(likeRef, {
-        userId: user.id,
+        userId: visitorId,
         createdAt: serverTimestamp(),
       });
       batch.update(commentRef, { likesCount: increment(1) });
@@ -606,13 +612,13 @@ export const boardStorage = {
       handleFirestoreError(
         error,
         OperationType.WRITE,
-        `posts/${postId}/comments/${commentId}/likes/${user.id}`
+        `posts/${postId}/comments/${commentId}/likes/${visitorId}`
       );
     }
   },
 
   // ---- Explicit One-Time Sample Seeding ----
-  async seedSamplePosts(user: User): Promise<void> {
+  async seedSamplePosts(visitorId: string): Promise<void> {
     const metaRef = doc(db, 'meta', 'boardStats');
     let metaSnap;
     try {
@@ -629,7 +635,6 @@ export const boardStorage = {
       ? Number(metaSnap.data().lastPostNumber ?? 0)
       : 0;
 
-    // Step 1: Create 3 sample posts + images + mark seeded
     const batch1 = writeBatch(db);
     if (!metaSnap.exists()) {
       batch1.set(metaRef, {
@@ -651,8 +656,8 @@ export const boardStorage = {
       title: '기록의 밀도를 높이는 짧은 글쓰기 습관 3가지',
       content:
         '거창한 에세이가 아니더라도 매일 5줄씩 생각을 정리하는 습관을 들인지 반년이 지났습니다.\n\n1. 제목을 먼저 정하지 않고 핵심 문장 한 줄부터 적기\n2. 그날 찍은 사진 한 장을 고른 뒤 당시의 감정을 덧붙이기\n3. 일주일에 한 번은 내가 쓴 글을 소리 내어 읽어보며 군더더기 덜어내기\n\n꾸준히 남긴 짧은 메모들이 나중에 꽤 단단한 아카이브가 되어주더군요.',
-      authorId: user.id,
-      authorNickname: user.nickname.slice(0, 50),
+      authorId: visitorId,
+      authorNickname: '모노에디터',
       visibility: 'public',
       thumbnail: '',
       imageCount: 0,
@@ -669,8 +674,8 @@ export const boardStorage = {
       title: '주말 오후, 성수동 콘크리트 갤러리에 들어온 빛의 결',
       content:
         '오후 세 시 무렵 전시관 복도로 길게 들어오는 그림자가 인상적이어서 카메라에 담아보았습니다.\n\n장식적인 요소를 덜어낸 공간일수록 계절과 시간대에 따라 달라지는 자연광 자체가 하나의 작품처럼 느껴집니다.',
-      authorId: user.id,
-      authorNickname: user.nickname.slice(0, 50),
+      authorId: visitorId,
+      authorNickname: '김서울',
       visibility: 'public',
       thumbnail: img2,
       imageCount: 1,
@@ -681,7 +686,7 @@ export const boardStorage = {
     });
     batch1.set(doc(collection(db, 'posts', post2Ref.id, 'images')), {
       postId: post2Ref.id,
-      authorId: user.id,
+      authorId: visitorId,
       index: 0,
       dataUrl: img2,
       visibility: 'public',
@@ -696,8 +701,8 @@ export const boardStorage = {
       title: '미니멀 데스크 셋업과 아침 핸드드립 루틴 기록',
       content:
         '작업실 책상을 비우고 꼭 필요한 모니터와 키보드, 노트 한 권만 남기니 집중력이 확실히 달라졌습니다.\n\n오전 아홉 시에 맞춰 원두 18g을 갈아 천천히 내려 마시는 시간은 하루를 차분하게 여는 가장 좋은 의식입니다. 추천하고 싶은 데스크 아이템이 있다면 댓글로 공유해 주세요.',
-      authorId: user.id,
-      authorNickname: user.nickname.slice(0, 50),
+      authorId: visitorId,
+      authorNickname: '모노에디터',
       visibility: 'public',
       thumbnail: img3a,
       imageCount: 2,
@@ -708,7 +713,7 @@ export const boardStorage = {
     });
     batch1.set(doc(collection(db, 'posts', post3Ref.id, 'images')), {
       postId: post3Ref.id,
-      authorId: user.id,
+      authorId: visitorId,
       index: 0,
       dataUrl: img3a,
       visibility: 'public',
@@ -716,7 +721,7 @@ export const boardStorage = {
     });
     batch1.set(doc(collection(db, 'posts', post3Ref.id, 'images')), {
       postId: post3Ref.id,
-      authorId: user.id,
+      authorId: visitorId,
       index: 1,
       dataUrl: img3b,
       visibility: 'public',
@@ -726,14 +731,13 @@ export const boardStorage = {
     try {
       await batch1.commit();
 
-      // Step 2: Add initial parent comment on post3, then a reply on that comment
       const cmtRef = doc(collection(db, 'posts', post3Ref.id, 'comments'));
       const batch2 = writeBatch(db);
       batch2.set(cmtRef, {
         postId: post3Ref.id,
         parentId: null,
-        authorId: user.id,
-        authorNickname: user.nickname.slice(0, 50),
+        authorId: visitorId,
+        authorNickname: '김서울',
         content: '콘크리트 벽면과 우드 데스크 조합이 정말 차분하고 멋지네요!',
         likesCount: 0,
         isDeleted: false,
@@ -751,8 +755,8 @@ export const boardStorage = {
       batch3.set(replyRef, {
         postId: post3Ref.id,
         parentId: cmtRef.id,
-        authorId: user.id,
-        authorNickname: user.nickname.slice(0, 50),
+        authorId: visitorId,
+        authorNickname: '모노에디터',
         content: '감사합니다! 두 번째 핸드드립 사진도 함께 첨부해 두었습니다.',
         likesCount: 0,
         isDeleted: false,

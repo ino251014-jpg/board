@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import { CornerDownRight, Heart, Pencil, Trash2 } from 'lucide-react';
-import { Comment, User } from '../types/board';
+import { Comment } from '../types/board';
 import { formatDateTime } from '../utils/dateUtils';
 
 interface CommentSectionProps {
   comments: Comment[];
-  currentUser: User | null;
-  onRequireLogin: (reason: string) => void;
-  onAddComment: (content: string, parentId?: string | null) => Promise<void>;
+  visitorId: string;
+  defaultNickname: string;
+  onNicknameChange: (nickname: string) => void;
+  onAddComment: (
+    content: string,
+    nickname: string,
+    parentId?: string | null
+  ) => Promise<void>;
   onUpdateComment: (commentId: string, content: string) => Promise<void>;
   onRequestDeleteComment: (comment: Comment) => void;
   onToggleCommentLike: (comment: Comment) => Promise<void>;
@@ -15,13 +20,15 @@ interface CommentSectionProps {
 
 export const CommentSection: React.FC<CommentSectionProps> = ({
   comments,
-  currentUser,
-  onRequireLogin,
+  visitorId,
+  defaultNickname,
+  onNicknameChange,
   onAddComment,
   onUpdateComment,
   onRequestDeleteComment,
   onToggleCommentLike,
 }) => {
+  const [nickname, setNickname] = useState(defaultNickname);
   const [newComment, setNewComment] = useState('');
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -34,16 +41,17 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
     comments.filter((c) => c.parentId === parentId);
   const activeCount = comments.filter((c) => !c.isDeleted).length;
 
+  const handleNicknameInput = (val: string) => {
+    setNickname(val);
+    onNicknameChange(val);
+  };
+
   const handleCreateComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser) {
-      onRequireLogin('댓글을 작성하려면 로그인이 필요합니다.');
-      return;
-    }
     if (!newComment.trim() || isBusy) return;
     setIsBusy(true);
     try {
-      await onAddComment(newComment.trim(), null);
+      await onAddComment(newComment.trim(), nickname.trim() || '익명', null);
       setNewComment('');
     } finally {
       setIsBusy(false);
@@ -51,10 +59,6 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
   };
 
   const handleOpenReply = (parentId: string) => {
-    if (!currentUser) {
-      onRequireLogin('답글을 작성하려면 로그인이 필요합니다.');
-      return;
-    }
     if (replyTargetId === parentId) {
       setReplyTargetId(null);
       setReplyText('');
@@ -67,14 +71,10 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
 
   const handleSubmitReply = async (e: React.FormEvent, parentId: string) => {
     e.preventDefault();
-    if (!currentUser) {
-      onRequireLogin('답글을 작성하려면 로그인이 필요합니다.');
-      return;
-    }
     if (!replyText.trim() || isBusy) return;
     setIsBusy(true);
     try {
-      await onAddComment(replyText.trim(), parentId);
+      await onAddComment(replyText.trim(), nickname.trim() || '익명', parentId);
       setReplyTargetId(null);
       setReplyText('');
     } finally {
@@ -103,19 +103,13 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
 
   const renderCommentActions = (comment: Comment, isParent: boolean) => {
     const isLiked = Boolean(comment.isLiked);
-    const isAuthor = currentUser?.id === comment.authorId;
+    const isAuthor = visitorId === comment.authorId;
 
     return (
       <div className="flex items-center flex-wrap gap-2 pt-2">
         <button
           type="button"
-          onClick={() => {
-            if (!currentUser) {
-              onRequireLogin('좋아요를 누르려면 로그인이 필요합니다.');
-              return;
-            }
-            void onToggleCommentLike(comment);
-          }}
+          onClick={() => void onToggleCommentLike(comment)}
           className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border transition-colors tabular-nums ${
             isLiked
               ? 'bg-rose-50 border-rose-200 text-rose-600'
@@ -185,25 +179,33 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
         <textarea
           value={newComment}
           onChange={(e) => setNewComment(e.target.value)}
-          onClick={() => {
-            if (!currentUser) {
-              onRequireLogin('댓글을 작성하려면 로그인이 필요합니다.');
-            }
-          }}
-          readOnly={!currentUser}
           maxLength={2000}
           rows={3}
-          placeholder={
-            currentUser
-              ? `${currentUser.nickname}님, 댓글을 남겨보세요.`
-              : '로그인 후 댓글을 작성할 수 있습니다. (클릭하여 로그인)'
-          }
+          placeholder="댓글을 자유롭게 남겨보세요."
           className="w-full px-4 py-3 text-sm bg-neutral-50 border border-neutral-200 rounded-xl text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-neutral-900 transition-colors resize-none"
         />
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="comment-nickname"
+              className="text-xs font-medium text-neutral-500 shrink-0"
+            >
+              닉네임
+            </label>
+            <input
+              id="comment-nickname"
+              type="text"
+              value={nickname}
+              onChange={(e) => handleNicknameInput(e.target.value)}
+              maxLength={24}
+              placeholder="익명"
+              className="w-36 px-3 py-1.5 text-xs bg-white border border-neutral-200 rounded-lg text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 transition-colors"
+            />
+          </div>
+
           <button
             type="submit"
-            disabled={isBusy || Boolean(currentUser && !newComment.trim())}
+            disabled={isBusy || !newComment.trim()}
             className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
           >
             댓글 등록

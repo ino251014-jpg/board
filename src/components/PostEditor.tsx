@@ -14,6 +14,7 @@ import { ResilientImage } from './ResilientImage';
 interface PostEditorProps {
   initialPost?: Post | null;
   initialImages?: string[];
+  defaultNickname: string;
   onCancel: () => void;
   onSubmit: (input: PostInput) => Promise<void>;
 }
@@ -23,10 +24,14 @@ const MAX_IMAGES = 5;
 export const PostEditor: React.FC<PostEditorProps> = ({
   initialPost,
   initialImages = [],
+  defaultNickname,
   onCancel,
   onSubmit,
 }) => {
   const isEditing = Boolean(initialPost);
+  const [authorNickname, setAuthorNickname] = useState(
+    initialPost?.authorNickname ?? defaultNickname
+  );
   const [title, setTitle] = useState(initialPost?.title ?? '');
   const [content, setContent] = useState(initialPost?.content ?? '');
   const [images, setImages] = useState<string[]>(initialImages);
@@ -111,6 +116,7 @@ export const PostEditor: React.FC<PostEditorProps> = ({
       await onSubmit({
         title: title.trim(),
         content: content.trim(),
+        authorNickname: authorNickname.trim() || '익명',
         images,
       });
     } catch (err) {
@@ -142,25 +148,45 @@ export const PostEditor: React.FC<PostEditorProps> = ({
         onSubmit={handleSubmit}
         className="bg-white border border-neutral-200 rounded-2xl p-5 sm:p-7 space-y-6"
       >
-        <div>
-          <label
-            htmlFor="post-title"
-            className="block text-xs font-semibold text-neutral-700 mb-2"
-          >
-            제목
-          </label>
-          <input
-            id="post-title"
-            type="text"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (error) setError('');
-            }}
-            maxLength={120}
-            placeholder="제목을 입력해 주세요"
-            className="w-full px-4 py-2.5 text-base bg-white border border-neutral-200 rounded-xl text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 transition-colors"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="post-title"
+              className="block text-xs font-semibold text-neutral-700 mb-2"
+            >
+              제목
+            </label>
+            <input
+              id="post-title"
+              type="text"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (error) setError('');
+              }}
+              maxLength={120}
+              placeholder="제목을 입력해 주세요"
+              className="w-full px-4 py-2.5 text-base bg-white border border-neutral-200 rounded-xl text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 transition-colors"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="post-author"
+              className="block text-xs font-semibold text-neutral-700 mb-2"
+            >
+              작성자 닉네임
+            </label>
+            <input
+              id="post-author"
+              type="text"
+              value={authorNickname}
+              onChange={(e) => setAuthorNickname(e.target.value)}
+              maxLength={24}
+              placeholder="익명"
+              className="w-full px-4 py-2.5 text-base bg-white border border-neutral-200 rounded-xl text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 transition-colors"
+            />
+          </div>
         </div>
 
         <div>

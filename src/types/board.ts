@@ -1,4 +1,4 @@
-export interface User {
+export interface VisitorIdentity {
   id: string;
   nickname: string;
 }
@@ -49,5 +49,6 @@ export type BoardFilterTab = 'all' | 'photos' | 'popular';
 export interface PostInput {
   title: string;
   content: string;
+  authorNickname: string;
   images: string[];
 }

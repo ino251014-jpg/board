@@ -2,26 +2,18 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Pillar 4.1: Global default-deny safety net
+    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // ---- Shared Security Primitives ----
+    // ---- Shared Primitives ----
     function incoming() {
       return request.resource.data;
     }
 
     function existing() {
       return resource.data;
-    }
-
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isValidId(id) {
@@ -111,16 +103,14 @@ service cloud.firestore {
     match /meta/{metaId} {
       allow get: if isValidId(metaId) && metaId == 'boardStats';
 
-      allow create: if isVerifiedUser() &&
-        isValidId(metaId) &&
+      allow create: if isValidId(metaId) &&
         metaId == 'boardStats' &&
         isValidBoardMeta(incoming()) &&
         incoming().lastPostNumber >= 1 &&
         incoming().lastPostNumber <= 10 &&
         (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
 
-      allow update: if isVerifiedUser() &&
-        isValidId(metaId) &&
+      allow update: if isValidId(metaId) &&
         metaId == 'boardStats' &&
         isValidBoardMeta(incoming()) &&
         incoming().updatedAt == request.time &&
@@ -145,54 +135,42 @@ service cloud.firestore {
       allow get: if isValidId(postId) && existing().visibility == 'public';
       allow list: if existing().visibility == 'public';
 
-      allow create: if isVerifiedUser() &&
-        isValidId(postId) &&
+      allow create: if isValidId(postId) &&
         isValidPost(incoming()) &&
-        incoming().authorId == request.auth.uid &&
         incoming().views == 0 &&
         incoming().likesCount == 0 &&
         incoming().commentsCount == 0 &&
         incoming().createdAt == request.time &&
         !('updatedAt' in incoming());
 
-      allow update: if isVerifiedUser() &&
-        isValidId(postId) &&
+      allow update: if isValidId(postId) &&
         isValidPost(incoming()) &&
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
         incoming().number == existing().number &&
         incoming().visibility == existing().visibility &&
         (
-          // Action 1: Author edits post content / images
+          // Action 1: Edit post content / images / nickname
           (
-            existing().authorId == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'content', 'thumbnail', 'imageCount', 'updatedAt'
+              'title', 'content', 'authorNickname', 'thumbnail', 'imageCount', 'updatedAt'
             ]) &&
             incoming().updatedAt == request.time
           ) ||
-          // Action 2: Verified user toggles like atomically with /likes/{uid}
+          // Action 2: Toggle like count (+/- 1)
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['likesCount']) &&
             (
-              (
-                incoming().likesCount == existing().likesCount + 1 &&
-                !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)) &&
-                existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
-              ) ||
-              (
-                incoming().likesCount == existing().likesCount - 1 &&
-                exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)) &&
-                !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
-              )
+              incoming().likesCount == existing().likesCount + 1 ||
+              (existing().likesCount > 0 && incoming().likesCount == existing().likesCount - 1)
             )
           ) ||
-          // Action 3: Verified user increments view count by 1
+          // Action 3: Increment view count by 1
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['views']) &&
             incoming().views == existing().views + 1
           ) ||
-          // Action 4: Verified user creates or deletes a comment atomically
+          // Action 4: Create or delete a comment atomically
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId']) &&
             'lastCommentId' in incoming() &&
@@ -216,51 +194,38 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser() &&
-        isValidId(postId) &&
-        existing().authorId == request.auth.uid;
+      allow delete: if isValidId(postId) && existing().visibility == 'public';
 
       // ---- /posts/{postId}/images/{imageId} ----
       match /images/{imageId} {
         allow get: if isValidId(postId) && isValidId(imageId) && existing().visibility == 'public';
         allow list: if isValidId(postId) && existing().visibility == 'public';
 
-        allow create: if isVerifiedUser() &&
-          isValidId(postId) &&
+        allow create: if isValidId(postId) &&
           isValidId(imageId) &&
           isValidPostImage(incoming()) &&
           incoming().postId == postId &&
-          incoming().authorId == request.auth.uid &&
           incoming().createdAt == request.time &&
-          existsAfter(/databases/$(database)/documents/posts/$(postId)) &&
-          getAfter(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid;
+          existsAfter(/databases/$(database)/documents/posts/$(postId));
 
-        allow delete: if isVerifiedUser() &&
-          isValidId(postId) &&
-          isValidId(imageId) &&
-          existing().authorId == request.auth.uid;
+        allow delete: if isValidId(postId) && isValidId(imageId) && existing().visibility == 'public';
       }
 
       // ---- /posts/{postId}/likes/{userId} ----
       match /likes/{userId} {
-        allow get: if isValidId(postId) && isValidId(userId) &&
-          isSignedIn() && userId == request.auth.uid;
+        allow get: if isValidId(postId) && isValidId(userId);
 
-        allow create: if isVerifiedUser() &&
-          isValidId(postId) &&
+        allow create: if isValidId(postId) &&
           isValidId(userId) &&
-          userId == request.auth.uid &&
           isValidLikeRecord(incoming()) &&
-          incoming().userId == request.auth.uid &&
+          incoming().userId == userId &&
           incoming().createdAt == request.time &&
           exists(/databases/$(database)/documents/posts/$(postId)) &&
           getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount ==
             get(/databases/$(database)/documents/posts/$(postId)).data.likesCount + 1;
 
-        allow delete: if isVerifiedUser() &&
-          isValidId(postId) &&
+        allow delete: if isValidId(postId) &&
           isValidId(userId) &&
-          userId == request.auth.uid &&
           exists(/databases/$(database)/documents/posts/$(postId)) &&
           getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount ==
             get(/databases/$(database)/documents/posts/$(postId)).data.likesCount - 1;
@@ -271,12 +236,10 @@ service cloud.firestore {
         allow get: if isValidId(postId) && isValidId(commentId) && existing().visibility == 'public';
         allow list: if isValidId(postId) && existing().visibility == 'public';
 
-        allow create: if isVerifiedUser() &&
-          isValidId(postId) &&
+        allow create: if isValidId(postId) &&
           isValidId(commentId) &&
           isValidComment(incoming()) &&
           incoming().postId == postId &&
-          incoming().authorId == request.auth.uid &&
           incoming().likesCount == 0 &&
           incoming().isDeleted == false &&
           incoming().createdAt == request.time &&
@@ -290,8 +253,7 @@ service cloud.firestore {
             get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount + 1 &&
           getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentId == commentId;
 
-        allow update: if isVerifiedUser() &&
-          isValidId(postId) &&
+        allow update: if isValidId(postId) &&
           isValidId(commentId) &&
           isValidComment(incoming()) &&
           incoming().postId == existing().postId &&
@@ -300,17 +262,15 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().visibility == existing().visibility &&
           (
-            // Action 1: Author edits comment text (only while not soft-deleted)
+            // Action 1: Edit comment text
             (
-              existing().authorId == request.auth.uid &&
               existing().isDeleted == false &&
               incoming().isDeleted == false &&
               incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']) &&
               incoming().updatedAt == request.time
             ) ||
-            // Action 2: Author soft-deletes parent comment that has replies
+            // Action 2: Soft-delete parent comment with replies
             (
-              existing().authorId == request.auth.uid &&
               existing().isDeleted == false &&
               incoming().isDeleted == true &&
               incoming().content == '삭제된 댓글입니다.' &&
@@ -320,42 +280,26 @@ service cloud.firestore {
                 get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount - 1 &&
               getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentId == commentId
             ) ||
-            // Action 3: Verified user toggles like atomically with comment/likes/{uid}
+            // Action 3: Toggle comment like count (+/- 1)
             (
               existing().isDeleted == false &&
               incoming().diff(existing()).affectedKeys().hasOnly(['likesCount']) &&
               (
-                (
-                  incoming().likesCount == existing().likesCount + 1 &&
-                  !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)) &&
-                  existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
-                ) ||
-                (
-                  incoming().likesCount == existing().likesCount - 1 &&
-                  exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)) &&
-                  !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
-                )
+                incoming().likesCount == existing().likesCount + 1 ||
+                (existing().likesCount > 0 && incoming().likesCount == existing().likesCount - 1)
               )
             )
           );
 
-        allow delete: if isVerifiedUser() &&
-          isValidId(postId) &&
+        allow delete: if isValidId(postId) &&
           isValidId(commentId) &&
           (
-            // Post deleted in same batch by post author
-            (
-              !existsAfter(/databases/$(database)/documents/posts/$(postId)) &&
-              get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid
-            ) ||
-            // Soft-deleted parent cleanup when last reply is deleted
+            !existsAfter(/databases/$(database)/documents/posts/$(postId)) ||
             (
               existing().isDeleted == true &&
               existsAfter(/databases/$(database)/documents/posts/$(postId))
             ) ||
-            // Standard active comment/reply hard delete by comment author
             (
-              existing().authorId == request.auth.uid &&
               existing().isDeleted == false &&
               getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount ==
                 get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount - 1 &&
@@ -365,27 +309,22 @@ service cloud.firestore {
 
         // ---- /posts/{postId}/comments/{commentId}/likes/{userId} ----
         match /likes/{userId} {
-          allow get: if isValidId(postId) && isValidId(commentId) && isValidId(userId) &&
-            isSignedIn() && userId == request.auth.uid;
+          allow get: if isValidId(postId) && isValidId(commentId) && isValidId(userId);
 
-          allow create: if isVerifiedUser() &&
-            isValidId(postId) &&
+          allow create: if isValidId(postId) &&
             isValidId(commentId) &&
             isValidId(userId) &&
-            userId == request.auth.uid &&
             isValidLikeRecord(incoming()) &&
-            incoming().userId == request.auth.uid &&
+            incoming().userId == userId &&
             incoming().createdAt == request.time &&
             exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)) &&
             get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.isDeleted == false &&
             getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount ==
               get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount + 1;
 
-          allow delete: if isVerifiedUser() &&
-            isValidId(postId) &&
+          allow delete: if isValidId(postId) &&
             isValidId(commentId) &&
             isValidId(userId) &&
-            userId == request.auth.uid &&
             exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)) &&
             getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount ==
               get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount - 1;

@@ -1,23 +1,19 @@
 import React from 'react';
-import { LogIn, LogOut, User as UserIcon } from 'lucide-react';
-import { BoardFilterTab, User } from '../types/board';
+import { PenSquare } from 'lucide-react';
+import { BoardFilterTab } from '../types/board';
 
 interface HeaderProps {
-  currentUser: User | null;
   activeTab: BoardFilterTab;
   onSelectTab: (tab: BoardFilterTab) => void;
   onGoHome: () => void;
-  onOpenLogin: () => void;
-  onLogout: () => void;
+  onClickWrite: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  currentUser,
   activeTab,
   onSelectTab,
   onGoHome,
-  onOpenLogin,
-  onLogout,
+  onClickWrite,
 }) => {
   const navItems: { id: BoardFilterTab; label: string }[] = [
     { id: 'all', label: '전체 글' },
@@ -56,34 +52,15 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
-          {currentUser ? (
-            <>
-              <div className="flex items-center gap-1.5 text-sm text-neutral-700 whitespace-nowrap shrink-0">
-                <UserIcon className="w-4 h-4 text-neutral-400 shrink-0" aria-hidden="true" />
-                <span className="font-medium max-w-[110px] sm:max-w-[160px] truncate">
-                  {currentUser.nickname}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onLogout}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-              >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>로그아웃</span>
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenLogin}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
-            >
-              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>로그인</span>
-            </button>
-          )}
+        <div className="flex items-center shrink-0">
+          <button
+            type="button"
+            onClick={onClickWrite}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+          >
+            <PenSquare className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>글쓰기</span>
+          </button>
         </div>
       </div>
     </header>
